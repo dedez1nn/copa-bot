@@ -244,18 +244,27 @@ class CopaCog(commands.Cog):
         if now_brt.hour != 9 or self._daily_sent_date == today_str:
             return
         self._daily_sent_date = today_str
+        await self._send_daily_summary(repin=True)
 
+    async def _send_daily_summary(self, repin: bool) -> list[dict] | None:
+        """Monta e envia o resumo diário (jogos + chaveamento + artilharia).
+
+        Retorna a lista de jogos enviada (ou None em caso de erro na busca), para
+        quem chamou decidir a mensagem de feedback (ex.: comando manual).
+        """
         try:
             jogos = await asyncio.to_thread(copa_svc.get_jogos_hoje)
         except Exception:
             logger.exception("Erro ao buscar jogos para resumo diário")
-            return
+            return None
 
         if not jogos:
-            return
+            return jogos
 
         embed = _embed_resumo_diario(jogos, datetime.now(BRT))
         # Anexa ao resumo: chaveamento (com os jogos de hoje destacados) + artilharia.
+        # Ordem importa: jogos (embed principal) antes do chaveamento/artilharia
+        # (arquivos) — invertido, a mensagem fica com layout estranho no Discord.
         bracket_png = await self._render_bracket(highlight_today=True)
         art_png = await self._render_artilharia()
         for guild_id, channel_id in self._monitor_channels:
@@ -272,7 +281,9 @@ class CopaCog(commands.Cog):
             except Exception:
                 logger.exception("Erro ao enviar resumo diário para guild %s", guild_id)
                 continue
-            await self._repin_daily_summary(ch, msg)
+            if repin:
+                await self._repin_daily_summary(ch, msg)
+        return jogos
 
     async def _repin_daily_summary(self, ch, msg: discord.Message) -> None:
         """Fixa o novo resumo diário e desafixa resumos de dias anteriores no canal."""
@@ -495,6 +506,24 @@ class CopaCog(commands.Cog):
         embed = monitor.build_pre_game_embed(m, mins, live_url)
         await interaction.followup.send(embed=embed)
 
+    @app_commands.command(
+        name="copa-jogos-hoje",
+        description="(Admin) Dispara manualmente o resumo dos jogos de hoje (até 09:00 BRT de amanhã)",
+    )
+    @app_commands.default_permissions(administrator=True)
+    async def cmd_copa_jogos_hoje(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        jogos = await self._send_daily_summary(repin=True)
+        if jogos is None:
+            await interaction.followup.send("❌ Erro ao buscar jogos. Tente novamente.", ephemeral=True)
+            return
+        if not jogos:
+            await interaction.followup.send(
+                "Nenhum jogo na janela de hoje (até 09:00 BRT de amanhã).", ephemeral=True
+            )
+            return
+        await interaction.followup.send(f"✅ Resumo enviado ({len(jogos)} jogo(s)).", ephemeral=True)
+
     @app_commands.command(name="config-copa", description="Guia e configuração das notificações da Copa (apenas admins)")
     @app_commands.describe(canal="(Opcional) Canal onde as notificações automáticas serão enviadas")
     @app_commands.default_permissions(administrator=True)
@@ -531,7 +560,8 @@ class CopaCog(commands.Cog):
                 "`/copa-quando` — Em quantos minutos começa a próxima partida\n"
                 "`/copa-time <seleção>` — Todos os jogos de uma seleção\n"
                 "`/copa-artilharia` — Top artilheiros da Copa\n"
-                "`/chaveamento` — Imagem do chaveamento do mata-mata"
+                "`/chaveamento` — Imagem do chaveamento do mata-mata\n"
+                "`/copa-jogos-hoje` — (Admin) Dispara o resumo de hoje na hora"
             ),
             inline=False,
         )

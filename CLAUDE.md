@@ -56,6 +56,9 @@ com guard `_daily_sent_date`. Anexa **chaveamento** (com os jogos de hoje destac
 `highlight_today=True`) **+ artilharia** ao resumo. `get_jogos_hoje` lista os jogos da
 janela 09:00 BRT de hoje → 09:00 BRT de amanhã (não a data-calendário pura), para
 cobrir jogos que começam à meia-noite BRT antes da próxima rodada do resumo.
+`/copa-jogos-hoje` (admin) dispara esse mesmo resumo manualmente a qualquer
+hora, reaproveitando `_send_daily_summary` (mesma janela, mesmos anexos, mesmo
+pin/despin).
 
 **Chaveamento (imagem PNG)**: enviado pelo `CopaCog` em dois momentos —
 (1) anexado ao resumo diário das 09:00 BRT, e (2) `_check_end_of_day_bracket`: agrupa os
