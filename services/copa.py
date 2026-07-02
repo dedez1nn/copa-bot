@@ -406,13 +406,18 @@ def get_jogos_rodada() -> list[dict]:
 
 
 def get_jogos_hoje() -> list[dict]:
+    """Jogos ainda não iniciados que caem na janela do resumo diário: de hoje às
+    09:00 BRT até a próxima rodada do resumo, às 09:00 BRT de amanhã. Usar a
+    data-calendário pura excluiria jogos que começam à meia-noite BRT (já viram
+    o dia seguinte, mas o resumo de hoje só volta a rodar 24h depois)."""
     _refresh_cache()
-    now = time.time()
-    hoje = datetime.fromtimestamp(now, tz=BRT).date()
+    agora = datetime.fromtimestamp(time.time(), tz=BRT)
+    inicio = agora.replace(hour=9, minute=0, second=0, microsecond=0)
+    fim = inicio + timedelta(days=1)
     return [
         m for m in (_matches_cache or [])
         if m["status"] == "notstarted"
-        and datetime.fromtimestamp(m["date_ts"], tz=BRT).date() == hoje
+        and inicio <= datetime.fromtimestamp(m["date_ts"], tz=BRT) < fim
     ]
 
 
