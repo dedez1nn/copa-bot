@@ -405,15 +405,28 @@ def get_jogos_rodada() -> list[dict]:
     )
 
 
+def janela_resumo_diario(agora: datetime | None = None) -> tuple[datetime, datetime]:
+    """Janela de cobertura do resumo diário: de agora até a próxima passagem
+    pelas 09:00 BRT (hoje, se ainda não passou; amanhã, caso contrário).
+
+    Usada tanto para listar "jogos de hoje" quanto para destacar essas
+    partidas no chaveamento — usar a data-calendário pura excluiria jogos que
+    começam à meia-noite BRT (já viram o dia seguinte, mas ainda estão dentro
+    da janela até a próxima rodada do resumo).
+    """
+    if agora is None:
+        agora = datetime.fromtimestamp(time.time(), tz=BRT)
+    proxima_9h = agora.replace(hour=9, minute=0, second=0, microsecond=0)
+    if proxima_9h <= agora:
+        proxima_9h += timedelta(days=1)
+    return agora, proxima_9h
+
+
 def get_jogos_hoje() -> list[dict]:
-    """Jogos ainda não iniciados que caem na janela do resumo diário: de hoje às
-    09:00 BRT até a próxima rodada do resumo, às 09:00 BRT de amanhã. Usar a
-    data-calendário pura excluiria jogos que começam à meia-noite BRT (já viram
-    o dia seguinte, mas o resumo de hoje só volta a rodar 24h depois)."""
+    """Jogos ainda não iniciados dentro da janela do resumo diário (ver
+    `janela_resumo_diario`)."""
     _refresh_cache()
-    agora = datetime.fromtimestamp(time.time(), tz=BRT)
-    inicio = agora.replace(hour=9, minute=0, second=0, microsecond=0)
-    fim = inicio + timedelta(days=1)
+    inicio, fim = janela_resumo_diario()
     return [
         m for m in (_matches_cache or [])
         if m["status"] == "notstarted"

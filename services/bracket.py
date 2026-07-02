@@ -18,6 +18,7 @@ from datetime import datetime
 
 from services.copa import (
     BRT, EN_TO_PT, PT_TO_EN, CACHE_DIR, _load_fifa_matches, _get_fifa, _norm,
+    janela_resumo_diario,
 )
 
 logger = logging.getLogger(__name__)
@@ -333,15 +334,16 @@ def render_bracket_png(bg_path: str | None = None, bg_blur: float = 12,
     bg_path: imagem de fundo. Se None, usa o fundo empacotado (_BG_IMAGE) quando
     existir; caso contrário, fundo sólido escuro. bg_blur/bg_dark controlam o
     desfoque (px) e o escurecimento (0–1) aplicados ao fundo para manter o
-    chaveamento legível. highlight_today: destaca as partidas cuja data (BRT) é
-    hoje (borda dourada + selo "HOJE").
+    chaveamento legível. highlight_today: destaca as partidas dentro da janela
+    do resumo diário — de agora até a próxima passagem pelas 09:00 BRT (ver
+    `janela_resumo_diario`) — com borda dourada + selo "HOJE".
     """
     from PIL import Image, ImageDraw
 
     if bg_path is None and _BG_IMAGE.exists():
         bg_path = str(_BG_IMAGE)
 
-    today = datetime.now(BRT).date() if highlight_today else None
+    janela = janela_resumo_diario() if highlight_today else None
 
     nodes = build_nodes()
     if 104 not in nodes:
@@ -441,8 +443,8 @@ def render_bracket_png(bg_path: str | None = None, bg_blur: float = 12,
     # Caixas
     f_tag = _font(11, bold=True)
     for num, node in nodes.items():
-        is_today = bool(today) and node.get("date_ts") and \
-            datetime.fromtimestamp(node["date_ts"], tz=BRT).date() == today
+        is_today = bool(janela) and node.get("date_ts") and \
+            janela[0] <= datetime.fromtimestamp(node["date_ts"], tz=BRT) < janela[1]
         _draw_box(img, draw, node, nodes, pos[num],
                   fonts=(f_name, f_name_b, f_score, f_ph), today=is_today, f_tag=f_tag)
 
