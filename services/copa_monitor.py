@@ -80,11 +80,21 @@ def _state(key: str) -> dict:
 
 # ── Formatadores de seção ─────────────────────────────────────────────────────
 
+def _is_shootout_goal(g: dict) -> bool:
+    """Period 11 = pênaltis convertidos na disputa — mas só quando sem Minute.
+
+    A FIFA já marcou gols reais da prorrogação (com Minute preenchido, ex.
+    "120+2'") como Period 11 antes da disputa de fato começar. Gols de
+    pênaltis da disputa não têm minuto de jogo, então exigimos Minute vazio
+    para não engolir gols legítimos como se fossem cobranças.
+    """
+    return g.get("Period") == 11 and not g.get("Minute")
+
+
 def _goals_text(goals_raw: list[tuple[str, dict]], pmap: dict, period: int | None = None) -> str:
-    # Period 11 = pênaltis convertidos na disputa; não entram na lista de gols do jogo.
     filtered = [
         (t, g) for t, g in goals_raw
-        if g.get("Period") != 11 and (period is None or g.get("Period") == period)
+        if not _is_shootout_goal(g) and (period is None or g.get("Period") == period)
     ]
     if not filtered:
         return ""
@@ -259,9 +269,9 @@ def build_final_embed(m: dict, h_score: int, a_score: int, data: dict) -> discor
     all_cards = [(home_pt, b) for b in (home_data.get("Bookings") or [])] + \
                 [(away_pt, b) for b in (away_data.get("Bookings") or [])]
 
-    # Disputa de pênaltis: gols de Period 11 = pênaltis convertidos na decisão.
-    h_pen = sum(1 for g in (home_data.get("Goals") or []) if g.get("Period") == 11)
-    a_pen = sum(1 for g in (away_data.get("Goals") or []) if g.get("Period") == 11)
+    # Disputa de pênaltis: gols de Period 11 sem Minute = pênaltis convertidos na decisão.
+    h_pen = sum(1 for g in (home_data.get("Goals") or []) if _is_shootout_goal(g))
+    a_pen = sum(1 for g in (away_data.get("Goals") or []) if _is_shootout_goal(g))
     has_shootout = bool(h_pen or a_pen)
 
     is_brazil = is_brazil_match(m)
@@ -462,10 +472,12 @@ async def _check_fifa_live(bot, channels, m: dict, st: dict) -> None:
         gkey = (g.get("IdPlayer"), g.get("Minute"), g.get("Period"), g.get("Type"))
         if gkey in st["seen_goals"]:
             continue
-        pid, _gmin, period, gtype = gkey
-        # Pênaltis convertidos na disputa (Period 11) são anunciados pela timeline
-        # (Type 41) com placar próprio — aqui só registramos para não notificar como gol.
-        if period == 11:
+        pid, gmin, period, gtype = gkey
+        # Pênaltis convertidos na disputa (Period 11, sem Minute) são anunciados pela
+        # timeline (Type 41) com placar próprio — aqui só registramos para não notificar
+        # como gol. Se vier com Minute preenchido, é um gol real da prorrogação que a
+        # FIFA rotulou errado como Period 11 — não pode ser engolido.
+        if period == 11 and not gmin:
             st["seen_goals"].add(gkey)
             continue
         side = "home" if team_pt == home_pt else "away"
@@ -610,21 +622,26 @@ async def _check_fifa_live(bot, channels, m: dict, st: dict) -> None:
                 ),
             )
 
-        if period == 11 and not st["shootout_announced"]:
-            st["shootout_announced"] = True
-            await _send_all(
-                bot, channels,
-                embed=discord.Embed(
-                    title="🥅 Disputa de Pênaltis",
-                    description=(
-                        "**DAMAS E CABALLEROS, DEVO INFORMAR-LHES QUE TEREMOS "
-                        "DECISION DE PENAL**"
-                    ),
-                    color=0xFFD700,
-                ),
-            )
-
         st["last_period"] = period
+
+    # Disputa de pênaltis: só é real quando o placar está empatado após a
+    # prorrogação. A FIFA pode marcar Period=11 prematuramente ainda com o
+    # jogo em andamento (gols reais nos acréscimos vêm com Minute preenchido
+    # e já são tratados à parte); por isso checamos a cada tick — e não só na
+    # transição — para anunciar assim que o placar de fato empatar.
+    if period == 11 and not st["shootout_announced"] and h_score == a_score:
+        st["shootout_announced"] = True
+        await _send_all(
+            bot, channels,
+            embed=discord.Embed(
+                title="🥅 Disputa de Pênaltis",
+                description=(
+                    "**DAMAS E CABALLEROS, DEVO INFORMAR-LHES QUE TEREMOS "
+                    "DECISION DE PENAL**"
+                ),
+                color=0xFFD700,
+            ),
+        )
 
     st["h_score"] = h_score
     st["a_score"] = a_score
@@ -973,13 +990,16 @@ async def _tick_match(bot, channels, m: dict, now: float) -> None:
                 st["et1_announced"] = True
             if period is not None and period >= 9:
                 st["et2_announced"] = True
-            if period == 11:
-                # Reinício durante a disputa: já anunciada e placar reconstruído.
+            if period == 11 and (home.get("Score", 0) or 0) == (away.get("Score", 0) or 0):
+                # Reinício durante a disputa de verdade (placar empatado): já
+                # anunciada e placar reconstruído. Se o placar não estiver
+                # empatado, o Period=11 é o mesmo falso-positivo da FIFA —
+                # deixa a checagem por tick decidir quando anunciar.
                 st["shootout_announced"] = True
                 st["shootout_home"] = sum(
-                    1 for g in (home.get("Goals") or []) if g.get("Period") == 11)
+                    1 for g in (home.get("Goals") or []) if _is_shootout_goal(g))
                 st["shootout_away"] = sum(
-                    1 for g in (away.get("Goals") or []) if g.get("Period") == 11)
+                    1 for g in (away.get("Goals") or []) if _is_shootout_goal(g))
             tl_events = await asyncio.to_thread(_load_fifa_timeline, m)
             primed_tl = 0
             for ev in (tl_events or []):

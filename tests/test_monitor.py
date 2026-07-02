@@ -175,6 +175,28 @@ def test_disputa_abertura_e_gols_nao_duplicados():
     check("pênalti convertido NÃO vira 'GOL!' normal", not has("GOL!"))
 
 
+def test_gol_prorrogacao_marcado_como_period_11_nao_e_engolido():
+    # Caso Bélgica x Senegal: gol real nos acréscimos da prorrogação, mas a FIFA
+    # já rotulou o Goal com Period=11 antes da disputa de pênaltis começar de fato.
+    # Como o gol tem Minute preenchido, não pode ser tratado como pênalti da disputa.
+    _sent.clear(); st = _fresh()
+    _tick_live(st, live([G("10", "120+2'", period=11, gtype=0)], [], hs=1, as_=0, period=11))
+    check("gol da prorrogação é anunciado como GOL", has("GOL!") and has("Neymar"))
+
+
+def test_disputa_nao_anunciada_com_placar_desempatado():
+    # Period=11 prematuro (falso-positivo da FIFA) com placar ainda desempatado
+    # não pode anunciar a disputa de pênaltis.
+    _sent.clear(); st = _fresh()
+    _tick_live(st, live([], [], hs=1, as_=0, period=11))
+    check("disputa NÃO anunciada com placar desempatado", not has("DECISION DE PENAL"))
+    check("shootout_announced continua False", not st["shootout_announced"])
+    # placar empata no tick seguinte (ex.: gol real da prorrogação computado) —
+    # aí sim a disputa é anunciada.
+    _tick_live(st, live([], [], hs=1, as_=1, period=11))
+    check("disputa anunciada assim que o placar empata", has("DECISION DE PENAL"))
+
+
 def test_disputa_timeline_placar():
     _sent.clear(); st = _fresh()
     st["last_period"] = 11
