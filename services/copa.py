@@ -406,20 +406,25 @@ def get_jogos_rodada() -> list[dict]:
 
 
 def janela_resumo_diario(agora: datetime | None = None) -> tuple[datetime, datetime]:
-    """Janela de cobertura do resumo diário: de agora até a próxima passagem
-    pelas 09:00 BRT (hoje, se ainda não passou; amanhã, caso contrário).
+    """Janela de cobertura do resumo diário: intervalo fixo de 24h ancorado nos
+    checkpoints das 09:00 BRT — da passagem mais recente (hoje, se já passou;
+    ontem, caso contrário) até a próxima (amanhã, ou hoje se ainda não passou).
 
     Usada tanto para listar "jogos de hoje" quanto para destacar essas
     partidas no chaveamento — usar a data-calendário pura excluiria jogos que
     começam à meia-noite BRT (já viram o dia seguinte, mas ainda estão dentro
-    da janela até a próxima rodada do resumo).
+    da janela até a próxima rodada do resumo). Ancorar em "agora" (em vez da
+    passagem anterior das 9h) faria o destaque no chaveamento sumir assim que
+    o jogo começasse — o início da janela precisa ficar fixo no checkpoint,
+    não andar com o relógio.
     """
     if agora is None:
         agora = datetime.fromtimestamp(time.time(), tz=BRT)
-    proxima_9h = agora.replace(hour=9, minute=0, second=0, microsecond=0)
-    if proxima_9h <= agora:
-        proxima_9h += timedelta(days=1)
-    return agora, proxima_9h
+    fim = agora.replace(hour=9, minute=0, second=0, microsecond=0)
+    if fim <= agora:
+        fim += timedelta(days=1)
+    inicio = fim - timedelta(days=1)
+    return inicio, fim
 
 
 def get_jogos_hoje() -> list[dict]:
