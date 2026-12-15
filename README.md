@@ -1,82 +1,86 @@
-# Copa Bot
+![Copa Bot](docs/img/banner.png)
 
-Bot de Discord que acompanha a Copa do Mundo 2026 em tempo real, direto da API oficial da FIFA — jogos, gols, cartões, escalações, chaveamento e artilharia, sem depender de scraping ou fontes terceirizadas.
+<h1 align="center">Copa Bot</h1>
+
+<p align="center">Bot de Discord que acompanha a <b>Copa do Mundo 2026</b> em tempo real, direto da API oficial da FIFA.</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white">
+  <img src="https://img.shields.io/badge/discord.py-2.4-5865F2?logo=discord&logoColor=white">
+  <img src="https://img.shields.io/badge/MongoDB-motor-47A248?logo=mongodb&logoColor=white">
+  <img src="https://img.shields.io/badge/imagens-Pillow-3776AB">
+  <img src="https://img.shields.io/badge/testes-pytest-0A9EDC?logo=pytest&logoColor=white">
+</p>
+
+Gols, cartões, escalações, chaveamento e artilharia sem scraping nem fontes terceirizadas. Antes de anunciar um gol ou cartão,
+o bot espera uma janela de confirmação, para não publicar o que o VAR anula.
+
+<table><tr>
+<td width="50%"><img src="docs/img/chaveamento.png" alt="Imagem do chaveamento gerada pelo /chaveamento"></td>
+<td width="50%"><img src="docs/img/gol.png" alt="Anúncio de gol no canal do Discord"></td>
+</tr><tr>
+<td align="center"><sub><code>/chaveamento</code>: árvore do mata-mata gerada a partir da API</sub></td>
+<td align="center"><sub>Anúncio automático de gol</sub></td>
+</tr><tr>
+<td width="50%"><img src="docs/img/escalacao.png" alt="Anúncio de escalação no Discord"></td>
+<td width="50%"><img src="docs/img/artilharia.png" alt="Imagem de artilharia gerada pelo bot"></td>
+</tr><tr>
+<td align="center"><sub>Escalações publicadas antes do jogo</sub></td>
+<td align="center"><sub><code>/copa-artilharia</code>: ranking de goleadores</sub></td>
+</tr></table>
 
 ## Funcionalidades
 
-### Monitoramento ao vivo
+**Ao vivo**
+- Anúncio de gols, cartões e escalações por partida, com janela anti-VAR.
+- Avisos de pré-jogo (60 e 30 min), intervalo, segundo tempo e fim de jogo.
+- Checagem mais frequente nos jogos do Brasil.
 
-- Anúncio automático de gols, cartões e escalações por partida, com janela de confirmação antes de publicar (evita anunciar gol/cartão que é revertido pelo VAR).
-- Avisos de pré-jogo (60min/30min antes), intervalo, início do 2º tempo e fim de partida.
-- Intervalo de checagem mais curto para partidas do Brasil.
-- Escalações publicadas assim que disponíveis, com posição de cada jogador.
+**Comandos**
 
-### Comandos (slash)
-
-| Comando | Descrição |
+| Comando | O que faz |
 |---|---|
-| `/copa` | Jogos da rodada atual, paginados por dia |
-| `/copa-time <seleção>` | Jogos de uma seleção específica |
-| `/copa-artilharia` | Artilharia da Copa, renderizada como imagem com foto dos jogadores |
-| `/chaveamento` | Imagem do chaveamento do mata-mata (R32 → Final), gerada a partir dos dados da API |
-| `/copa-quando` | Minutos até a próxima partida |
-| `/config-copa` | Configuração de canal e notificações (admin) |
-| `/limpar` | Limpeza de mensagens do canal (moderação) |
+| `/copa` | Jogos da rodada, paginados por dia |
+| `/copa-time <seleção>` | Jogos de uma seleção |
+| `/copa-artilharia` | Artilharia em imagem, com foto dos jogadores |
+| `/chaveamento` | Imagem do mata-mata, das oitavas de 32 à final |
+| `/copa-quando` | Tempo até a próxima partida |
+| `/config-copa` | Canal e notificações (admin) |
+| `/limpar` | Limpeza de mensagens (moderação) |
 
-### Moderação
+**Moderação:** armadilha anti-selfbot com canal de log e restrição dos comandos ao canal escolhido pelos admins.
 
-- Armadilha anti-selfbot: detecta rajadas de mensagens suspeitas de um mesmo usuário e responde automaticamente, com canal de log dedicado.
-- Canal público restrito por servidor: comandos só respondem no canal configurado pelos admins.
+## Como o chaveamento é montado
+
+A árvore do mata-mata não é escrita à mão. Ela é derivada dos campos `PlaceHolderA/B` e `Winner` que a própria API da FIFA
+devolve em cada confronto, então se atualiza sozinha a cada resultado.
 
 ## Arquitetura
 
 ```
-main.py            # bootstrap: carrega cogs e sincroniza slash commands
-cogs/
-  copa.py           # comandos públicos + loop de monitoramento ao vivo
-  fenrir.py         # configura o canal onde comandos públicos são permitidos
-  selfbot_trap.py    # detecção e resposta a selfbots
-  limpar.py         # moderação (limpeza de mensagens)
+main.py                bootstrap: carrega cogs e sincroniza slash commands
+cogs/                  copa (comandos + loop ao vivo), selfbot_trap, limpar, fenrir
 services/
-  copa.py           # cliente da API oficial da FIFA — cache local, tradução PT/EN, bandeiras
-  copa_monitor.py    # monitoramento assíncrono: gols, cartões, escalações, janela de VAR
-  bracket.py         # deriva a árvore completa do mata-mata a partir de cada confronto e renderiza a imagem
-  artilharia.py      # renderização da tabela de artilheiros com foto (Pillow)
-  photos.py          # busca de fotos dos jogadores
-  youtube.py         # integração com YouTube (ex.: vídeo dos gols)
-  db.py              # persistência por servidor (MongoDB via motor)
-  gate.py            # controle de canal permitido por comando
+  copa.py              cliente da API da FIFA: cache, tradução PT/EN, bandeiras
+  copa_monitor.py      gols, cartões, escalações e janela de VAR
+  bracket.py           árvore do mata-mata e renderização da imagem
+  artilharia.py        tabela de artilheiros com foto (Pillow)
+  db.py                configuração por servidor (MongoDB)
 ```
 
-O chaveamento do mata-mata não é montado manualmente: a árvore inteira (quem enfrenta quem, em cada fase) é derivada dos campos `PlaceHolderA/B` e `Winner` retornados pela própria API da FIFA para cada confronto.
+## Rodando
 
-## Stack
-
-`discord.py`, `motor` (MongoDB assíncrono), `curl-cffi`, `Pillow`
-
-## Configuração
-
-Copie `.env.example` para `.env` e preencha:
-
-- `DISCORD_BOT_TOKEN` — token do bot no Discord.
-- `DISCORD_APP_ID` — application ID do bot.
-- `MONGO_URI` — string de conexão do MongoDB.
-- `MONGO_INITDB_DATABASE` — nome do banco.
-- `YOUTUBE_API_KEY` — opcional, usado para linkar vídeos de gols.
-
-## Execução
-
-```
+```bash
 pip install -r requirements.txt
+cp .env.example .env
 python main.py
 ```
 
-## Testes
+| Variável | Obrigatória | O que é |
+|---|---|---|
+| `DISCORD_BOT_TOKEN` | sim | Token do bot |
+| `DISCORD_APP_ID` | sim | Application ID |
+| `MONGO_URI` / `MONGO_INITDB_DATABASE` | sim | Conexão e nome do banco |
+| `YOUTUBE_API_KEY` | não | Liga os vídeos dos gols |
 
-```
-pytest
-```
-
-## Referências
-
-`CLAUDE.md` documenta contratos técnicos e convenções do projeto.
+Testes: `pytest`. Convenções técnicas em [`CLAUDE.md`](CLAUDE.md).
